@@ -10,6 +10,10 @@ const char* MQTT_BROKER = "broker.hivemq.com";
 const int   MQTT_PORT   = 1883;
 const char* MQTT_TOPIC  = "transient/rlc-01/samples";
 
+#ifndef LED_BUILTIN
+#define LED_BUILTIN 2
+#endif
+
 const int   adcPin = 34;
 const float adcReferenceVoltage = 3.3;
 const int   adcMaxValue = 4095;
@@ -19,7 +23,11 @@ PubSubClient mqttClient(espClient);
 uint32_t sequenceNumber = 0;
 
 void connectWiFi() {
-  if (WiFi.status() == WL_CONNECTED) return;
+  if (WiFi.status() == WL_CONNECTED) {
+    digitalWrite(LED_BUILTIN, HIGH);
+    return;
+  }
+  digitalWrite(LED_BUILTIN, LOW);
   Serial.print("Menghubungkan ke Wi-Fi ");
   Serial.println(WIFI_SSID);
   WiFi.mode(WIFI_STA);
@@ -28,6 +36,7 @@ void connectWiFi() {
     delay(500);
     Serial.print(".");
   }
+  digitalWrite(LED_BUILTIN, HIGH);
   Serial.println("\nWi-Fi terhubung. IP: " + WiFi.localIP().toString());
 }
 
@@ -48,6 +57,8 @@ void connectMQTT() {
 
 void setup() {
   Serial.begin(115200);
+  pinMode(LED_BUILTIN, OUTPUT);
+  digitalWrite(LED_BUILTIN, LOW);
   analogReadResolution(12);
   connectWiFi();
   mqttClient.setServer(MQTT_BROKER, MQTT_PORT);
@@ -55,7 +66,10 @@ void setup() {
 
 void loop() {
   if (WiFi.status() != WL_CONNECTED) {
+    digitalWrite(LED_BUILTIN, LOW);
     connectWiFi();
+  } else {
+    digitalWrite(LED_BUILTIN, HIGH);
   }
   if (!mqttClient.connected()) {
     connectMQTT();
