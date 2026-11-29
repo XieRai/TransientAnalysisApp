@@ -57,17 +57,40 @@
       {label:'Voltage (V)',data:points.voltage,borderColor:'#6366f1',backgroundColor:'#6366f1',borderWidth:2,pointRadius:0,tension:.18,yAxisID:'y'},
       {label:'Current (A)',data:points.current,borderColor:'#10b981',backgroundColor:'#10b981',borderWidth:2,pointRadius:0,tension:.18,yAxisID:'y1'}
     ]}, options:{responsive:true,maintainAspectRatio:false,animation:false,interaction:{mode:'index',intersect:false},plugins:{legend:{display:false}},scales:{x:{grid:{display:false},ticks:{maxTicksLimit:7,color:'#94a3b8',font:{size:10}}},y:{position:'left',grid:{color:'#f1f5f9'},ticks:{color:'#94a3b8',font:{size:10}},title:{display:true,text:'V',color:'#6366f1'}},y1:{position:'right',grid:{drawOnChartArea:false},ticks:{color:'#94a3b8',font:{size:10}},title:{display:true,text:'A',color:'#10b981'}}}}});
-    let sampleCount=0, demoTimer=null, bleDevice=null, sampleBuffer='';
+    let sampleCount=0, demoTimer=null, bleDevice=null, sampleBuffer='', ws=null;
     const el=id=>document.getElementById(id);
     function setStatus(text,active){el('connectionText').textContent=text;el('statusDot').className=`h-2 w-2 rounded-full ${active?'bg-emerald-500':'bg-slate-300'}`;}
-    async function acceptSample(s){
+    function renderSample(s){
       if(!Number.isFinite(Number(s.voltage))||!Number.isFinite(Number(s.current))) return;
-      const now=new Date(); const label=now.toLocaleTimeString([], {minute:'2-digit',second:'2-digit',fractionalSecondDigits:1});
+      const ts=s.timestamp?new Date(s.timestamp):new Date();
+      const label=ts.toLocaleTimeString([], {minute:'2-digit',second:'2-digit',fractionalSecondDigits:1});
       points.labels.push(label);points.voltage.push(Number(s.voltage));points.current.push(Number(s.current));
       if(points.labels.length>120){points.labels.shift();points.voltage.shift();points.current.shift();}
-      chart.update('none');sampleCount++;el('sampleCount').textContent=sampleCount.toLocaleString();el('voltageValue').textContent=Number(s.voltage).toFixed(3);el('currentValue').textContent=Number(s.current).toFixed(3);el('lastUpdate').textContent=`Updated ${now.toLocaleTimeString()}`;
+      chart.update('none');sampleCount++;el('sampleCount').textContent=sampleCount.toLocaleString();el('voltageValue').textContent=Number(s.voltage).toFixed(3);el('currentValue').textContent=Number(s.current).toFixed(3);el('lastUpdate').textContent=`Updated ${ts.toLocaleTimeString()}`;
+      if(s.device_id&&!bleDevice?.gatt?.connected&&!demoTimer){el('deviceLabel').textContent=`${s.device_id} (Wi-Fi/MQTT)`;}
+    }
+    async function acceptSample(s){
+      renderSample(s);
+      const now=new Date();
       try{await fetch('/api/v1/samples',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...s,timestamp:s.timestamp||now.toISOString()})});}catch(e){/* UI remains usable if the API is offline. */}
     }
+    function connectWebSocket(){
+      const proto=location.protocol==='https:'?'wss:':'ws:';
+      ws=new WebSocket(`${proto}//${location.host}/api/v1/ws`);
+      ws.addEventListener('open',()=>{if(!bleDevice?.gatt?.connected&&!demoTimer)setStatus('Live stream ready',true);});
+      ws.addEventListener('message',(event)=>{
+        try{
+          const msg=JSON.parse(event.data);
+          if(msg.type==='history'&&Array.isArray(msg.data)){msg.data.forEach(renderSample);}
+          else if(msg.type==='sample'&&msg.data){if(!bleDevice?.gatt?.connected&&!demoTimer)renderSample(msg.data);}
+        }catch(e){console.warn('Invalid WebSocket message',e);}
+      });
+      ws.addEventListener('close',()=>{
+        if(!bleDevice?.gatt?.connected&&!demoTimer)setStatus('Reconnecting...',false);
+        setTimeout(connectWebSocket,2000);
+      });
+    }
+    connectWebSocket();
     function parseLine(line){try{const s=JSON.parse(line);if('voltage'in s&&'current'in s)acceptSample(s);}catch(e){console.warn('Ignoring invalid BLE JSON line',line);}}
     function handleNotification(event){const bytes=new Uint8Array(event.target.value.buffer);sampleBuffer+=new TextDecoder().decode(bytes);let lines=sampleBuffer.split(/\r?\n/);sampleBuffer=lines.pop()||'';lines.forEach(parseLine);}
     el('connectBtn').addEventListener('click',async()=>{
