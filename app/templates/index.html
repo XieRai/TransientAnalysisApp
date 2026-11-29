@@ -6,6 +6,7 @@
   <title>Transient — Live Analyzer</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
   <style>
     body { background:#f7f8fa; }
     .chart-wrap { height: 320px; }
@@ -74,23 +75,26 @@
       const now=new Date();
       try{await fetch('/api/v1/samples',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...s,timestamp:s.timestamp||now.toISOString()})});}catch(e){/* UI remains usable if the API is offline. */}
     }
-    function connectWebSocket(){
-      const proto=location.protocol==='https:'?'wss:':'ws:';
-      ws=new WebSocket(`${proto}//${location.host}/api/v1/ws`);
-      ws.addEventListener('open',()=>{if(!bleDevice?.gatt?.connected&&!demoTimer)setStatus('Live stream ready',true);});
-      ws.addEventListener('message',(event)=>{
-        try{
-          const msg=JSON.parse(event.data);
-          if(msg.type==='history'&&Array.isArray(msg.data)){msg.data.forEach(renderSample);}
-          else if(msg.type==='sample'&&msg.data){if(!bleDevice?.gatt?.connected&&!demoTimer)renderSample(msg.data);}
-        }catch(e){console.warn('Invalid WebSocket message',e);}
+    function connectMqttBrowser(){
+      if(typeof mqtt==='undefined')return;
+      const client=mqtt.connect('wss://broker.hivemq.com:8884/mqtt');
+      client.on('connect',()=>{
+        client.subscribe('transient/rlc-01/samples');
+        if(!bleDevice?.gatt?.connected&&!demoTimer)setStatus('MQTT live ready',true);
       });
-      ws.addEventListener('close',()=>{
-        if(!bleDevice?.gatt?.connected&&!demoTimer)setStatus('Reconnecting...',false);
-        setTimeout(connectWebSocket,2000);
+      client.on('message',(_topic,payload)=>{
+        try{
+          const s=JSON.parse(payload.toString());
+          if('voltage'in s&&'current'in s&&!bleDevice?.gatt?.connected&&!demoTimer){
+            renderSample(s);
+          }
+        }catch(e){console.warn('Invalid MQTT JSON',e);}
+      });
+      client.on('reconnect',()=>{
+        if(!bleDevice?.gatt?.connected&&!demoTimer)setStatus('Reconnecting MQTT...',false);
       });
     }
-    connectWebSocket();
+    connectMqttBrowser();
     function parseLine(line){try{const s=JSON.parse(line);if('voltage'in s&&'current'in s)acceptSample(s);}catch(e){console.warn('Ignoring invalid BLE JSON line',line);}}
     function handleNotification(event){const bytes=new Uint8Array(event.target.value.buffer);sampleBuffer+=new TextDecoder().decode(bytes);let lines=sampleBuffer.split(/\r?\n/);sampleBuffer=lines.pop()||'';lines.forEach(parseLine);}
     el('connectBtn').addEventListener('click',async()=>{
