@@ -45,21 +45,30 @@
     </div>
 
     <section class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
-      <div class="mb-5 flex flex-col justify-between gap-3 sm:flex-row sm:items-center"><div><h2 class="text-sm font-semibold">Live waveform</h2><p class="mt-1 text-xs text-slate-500">Voltage and current over time</p></div><div class="flex gap-4 text-xs text-slate-600"><span class="flex items-center gap-2"><i class="h-2 w-2 rounded-full bg-indigo-500"></i>Voltage (V)</span><span class="flex items-center gap-2"><i class="h-2 w-2 rounded-full bg-emerald-500"></i>Current (A)</span></div></div>
+      <div class="mb-5 flex flex-col justify-between gap-3 sm:flex-row sm:items-center"><div><h2 class="text-sm font-semibold">Live waveform (INA219 Sensor)</h2><p class="mt-1 text-xs text-slate-500">Voltage and current over time</p></div><div class="flex gap-4 text-xs text-slate-600"><span class="flex items-center gap-2"><i class="h-2 w-2 rounded-full bg-indigo-500"></i>Voltage (V)</span><span class="flex items-center gap-2"><i class="h-2 w-2 rounded-full bg-emerald-500"></i>Current (A)</span></div></div>
       <div class="chart-wrap"><canvas id="waveChart" aria-label="Live voltage and current waveform"></canvas></div>
       <div class="mt-4 flex items-center justify-between border-t border-slate-100 pt-4 text-xs text-slate-400"><span>Showing most recent 120 samples</span><span id="deviceLabel">No device connected</span></div>
+    </section>
+
+    <section class="mt-5 rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+      <div class="mb-5 flex flex-col justify-between gap-3 sm:flex-row sm:items-center"><div><h2 class="text-sm font-semibold">Live waveform (ESP32 ADC Pin 34)</h2><p class="mt-1 text-xs text-slate-500">Raw ADC voltage comparison: <span id="adcValueLabel" class="font-medium text-amber-600">— V</span></p></div><div class="flex gap-4 text-xs text-slate-600"><span class="flex items-center gap-2"><i class="h-2 w-2 rounded-full bg-amber-500"></i>ADC Voltage (V)</span></div></div>
+      <div class="chart-wrap"><canvas id="adcChart" aria-label="Live ADC voltage waveform"></canvas></div>
     </section>
     <p class="mt-5 text-center text-xs text-slate-400">BLE data is read in this browser and relayed to the local Python service.</p>
   </main>
   <script>
     const SERVICE_UUID = '0000ffe0-0000-1000-8000-00805f9b34fb';
     const CHARACTERISTIC_UUID = '0000ffe1-0000-1000-8000-00805f9b34fb';
-    const points = { labels: [], voltage: [], current: [] };
+    const points = { labels: [], voltage: [], current: [], voltage_adc: [] };
     const ctx = document.getElementById('waveChart');
     const chart = new Chart(ctx, { type:'line', data:{ labels:points.labels, datasets:[
       {label:'Voltage (V)',data:points.voltage,borderColor:'#6366f1',backgroundColor:'#6366f1',borderWidth:2,pointRadius:0,tension:.18,yAxisID:'y'},
       {label:'Current (A)',data:points.current,borderColor:'#10b981',backgroundColor:'#10b981',borderWidth:2,pointRadius:0,tension:.18,yAxisID:'y1'}
     ]}, options:{responsive:true,maintainAspectRatio:false,animation:false,interaction:{mode:'index',intersect:false},plugins:{legend:{display:false}},scales:{x:{grid:{display:false},ticks:{maxTicksLimit:7,color:'#94a3b8',font:{size:10}}},y:{position:'left',grid:{color:'#f1f5f9'},ticks:{color:'#94a3b8',font:{size:10}},title:{display:true,text:'V',color:'#6366f1'}},y1:{position:'right',grid:{drawOnChartArea:false},ticks:{color:'#94a3b8',font:{size:10}},title:{display:true,text:'A',color:'#10b981'}}}}});
+    const adcCtx = document.getElementById('adcChart');
+    const adcChart = new Chart(adcCtx, { type:'line', data:{ labels:points.labels, datasets:[
+      {label:'ADC Voltage (V)',data:points.voltage_adc,borderColor:'#f59e0b',backgroundColor:'#f59e0b',borderWidth:2,pointRadius:0,tension:.18}
+    ]}, options:{responsive:true,maintainAspectRatio:false,animation:false,interaction:{mode:'index',intersect:false},plugins:{legend:{display:false}},scales:{x:{grid:{display:false},ticks:{maxTicksLimit:7,color:'#94a3b8',font:{size:10}}},y:{grid:{color:'#f1f5f9'},ticks:{color:'#94a3b8',font:{size:10}},title:{display:true,text:'V (ADC)',color:'#f59e0b'}}}}});
     let sampleCount=0, demoTimer=null, bleDevice=null, sampleBuffer='', ws=null;
     const el=id=>document.getElementById(id);
     function setStatus(text,active){el('connectionText').textContent=text;el('statusDot').className=`h-2 w-2 rounded-full ${active?'bg-emerald-500':'bg-slate-300'}`;}
@@ -67,9 +76,10 @@
       if(!Number.isFinite(Number(s.voltage))||!Number.isFinite(Number(s.current))) return;
       const ts=s.timestamp?new Date(s.timestamp):new Date();
       const label=ts.toLocaleTimeString([], {minute:'2-digit',second:'2-digit',fractionalSecondDigits:1});
-      points.labels.push(label);points.voltage.push(Number(s.voltage));points.current.push(Number(s.current));
-      if(points.labels.length>120){points.labels.shift();points.voltage.shift();points.current.shift();}
-      chart.update('none');sampleCount++;el('sampleCount').textContent=sampleCount.toLocaleString();el('voltageValue').textContent=Number(s.voltage).toFixed(3);el('currentValue').textContent=Number(s.current).toFixed(3);el('lastUpdate').textContent=`Updated ${ts.toLocaleTimeString()}`;
+      const vAdc=Number.isFinite(Number(s.voltage_adc))?Number(s.voltage_adc):null;
+      points.labels.push(label);points.voltage.push(Number(s.voltage));points.current.push(Number(s.current));points.voltage_adc.push(vAdc);
+      if(points.labels.length>120){points.labels.shift();points.voltage.shift();points.current.shift();points.voltage_adc.shift();}
+      chart.update('none');adcChart.update('none');sampleCount++;el('sampleCount').textContent=sampleCount.toLocaleString();el('voltageValue').textContent=Number(s.voltage).toFixed(3);el('currentValue').textContent=Number(s.current).toFixed(3);el('adcValueLabel').textContent=vAdc!==null?`${vAdc.toFixed(3)} V`:'— V';el('lastUpdate').textContent=`Updated ${ts.toLocaleTimeString()}`;
       if(s.device_id&&!bleDevice?.gatt?.connected&&!demoTimer){el('deviceLabel').textContent=`${s.device_id} (Wi-Fi/MQTT)`;}
     }
     async function acceptSample(s){
