@@ -1,6 +1,8 @@
 #include <WiFi.h>
 #include <PubSubClient.h>
 #include <ArduinoOTA.h>
+#include <Wire.h>
+#include <Adafruit_INA219.h>
 
 // Ganti dengan kredensial Wi-Fi Anda
 const char* WIFI_SSID = "NAMA_WIFI_ANDA";
@@ -22,6 +24,8 @@ const float triggerVoltage = 0.05;  // Ambang tegangan untuk auto-record
 
 WiFiClient espClient;
 PubSubClient mqttClient(espClient);
+Adafruit_INA219 ina219;
+bool inaReady = false;
 uint32_t sequenceNumber = 0;
 bool wasActive = false;
 unsigned long inactiveTimeMs = 0;
@@ -65,6 +69,11 @@ void setup() {
   pinMode(LED_BUILTIN, OUTPUT);
   digitalWrite(LED_BUILTIN, LOW);
   analogReadResolution(12);
+  Wire.begin(21, 22);
+  inaReady = ina219.begin();
+  if (!inaReady) {
+    Serial.println("INA219 tidak terdeteksi, lanjut dengan ADC pin 34 saja.");
+  }
   connectWiFi();
   ArduinoOTA.setHostname("rlc-esp32");
   ArduinoOTA.begin();
@@ -85,8 +94,10 @@ void loop() {
   mqttClient.loop();
 
   const int adcValue = analogRead(adcPin);
-  const float voltage = adcValue * adcReferenceVoltage / adcMaxValue;
-  const bool isActive = (voltage > triggerVoltage);
+  const float voltageAdc = adcValue * adcReferenceVoltage / adcMaxValue;
+  const float voltageIna = inaReady ? ina219.getBusVoltage_V() : voltageAdc;
+  const float currentIna = inaReady ? (ina219.getCurrent_mA() / 1000.0f) : 0.0f;
+  const bool isActive = (voltageAdc > triggerVoltage) || (voltageIna > triggerVoltage);
 
   if (isActive && !wasActive) {
     sequenceNumber = 0;
@@ -103,12 +114,14 @@ void loop() {
     hasBecomeInactive = false;
   }
 
-  char payload[160];
+  char payload[192];
   snprintf(
     payload,
     sizeof(payload),
-    "{\"voltage\":%.3f,\"current\":0,\"sequence\":%lu,\"device_id\":\"rlc-01\",\"recording\":%s}",
-    voltage,
+    "{\"voltage\":%.3f,\"voltage_adc\":%.3f,\"current\":%.4f,\"sequence\":%lu,\"device_id\":\"rlc-01\",\"recording\":%s}",
+    voltageIna,
+    voltageAdc,
+    currentIna,
     (unsigned long)sequenceNumber++,
     isRecording ? "true" : "false"
   );
@@ -116,10 +129,12 @@ void loop() {
 
   Serial.print("REC: ");
   Serial.print(isRecording ? "ON " : "OFF");
-  Serial.print("  ADC: ");
-  Serial.print(adcValue);
-  Serial.print("  Voltage: ");
-  Serial.println(voltage, 3);
+  Serial.print("  ADC_V: ");
+  Serial.print(voltageAdc, 3);
+  Serial.print("  INA_V: ");
+  Serial.print(voltageIna, 3);
+  Serial.print("  INA_I(A): ");
+  Serial.println(currentIna, 4);
 
   delay(50);
 }
