@@ -16,16 +16,16 @@ const char* MQTT_TOPIC  = "transient/rlc-01/samples";
 #endif
 
 const int   adcPin = 34;
-const int   buttonPin = 4;  // Tombol ke GND (INPUT_PULLUP: LOW = ditekan)
 const float adcReferenceVoltage = 3.3;
 const int   adcMaxValue = 4095;
+const float triggerVoltage = 0.05;  // Ambang tegangan untuk auto-record
 
 WiFiClient espClient;
 PubSubClient mqttClient(espClient);
 uint32_t sequenceNumber = 0;
-bool wasPressed = false;
-unsigned long releaseTimeMs = 0;
-bool hasReleased = false;
+bool wasActive = false;
+unsigned long inactiveTimeMs = 0;
+bool hasBecomeInactive = false;
 
 void connectWiFi() {
   if (WiFi.status() == WL_CONNECTED) {
@@ -63,7 +63,6 @@ void connectMQTT() {
 void setup() {
   Serial.begin(115200);
   pinMode(LED_BUILTIN, OUTPUT);
-  pinMode(buttonPin, INPUT_PULLUP);
   digitalWrite(LED_BUILTIN, LOW);
   analogReadResolution(12);
   connectWiFi();
@@ -87,21 +86,21 @@ void loop() {
 
   const int adcValue = analogRead(adcPin);
   const float voltage = adcValue * adcReferenceVoltage / adcMaxValue;
-  const bool isPressed = (digitalRead(buttonPin) == LOW);
+  const bool isActive = (voltage > triggerVoltage);
 
-  if (isPressed && !wasPressed) {
+  if (isActive && !wasActive) {
     sequenceNumber = 0;
-    hasReleased = false;
+    hasBecomeInactive = false;
   }
-  if (!isPressed && wasPressed) {
-    releaseTimeMs = millis();
-    hasReleased = true;
+  if (!isActive && wasActive) {
+    inactiveTimeMs = millis();
+    hasBecomeInactive = true;
   }
-  wasPressed = isPressed;
+  wasActive = isActive;
 
-  const bool isRecording = isPressed || (hasReleased && (millis() - releaseTimeMs <= 5000));
+  const bool isRecording = isActive || (hasBecomeInactive && (millis() - inactiveTimeMs <= 5000));
   if (!isRecording) {
-    hasReleased = false;
+    hasBecomeInactive = false;
   }
 
   char payload[160];
