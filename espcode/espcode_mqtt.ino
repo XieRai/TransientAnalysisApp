@@ -1,5 +1,6 @@
 #include <WiFi.h>
 #include <PubSubClient.h>
+#include <ArduinoOTA.h>
 
 // Ganti dengan kredensial Wi-Fi Anda
 const char* WIFI_SSID = "NAMA_WIFI_ANDA";
@@ -64,6 +65,8 @@ void setup() {
   digitalWrite(LED_BUILTIN, LOW);
   analogReadResolution(12);
   connectWiFi();
+  ArduinoOTA.setHostname("rlc-esp32");
+  ArduinoOTA.begin();
   mqttClient.setServer(MQTT_BROKER, MQTT_PORT);
 }
 
@@ -74,6 +77,7 @@ void loop() {
   } else {
     digitalWrite(LED_BUILTIN, HIGH);
   }
+  ArduinoOTA.handle();
   if (!mqttClient.connected()) {
     connectMQTT();
   }
