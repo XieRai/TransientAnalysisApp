@@ -33,6 +33,7 @@
         <button id="connectBtn" class="rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-medium text-white shadow-sm transition hover:bg-indigo-700">Connect device</button>
         <button id="demoBtn" class="rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50">Run demo</button>
         <button id="stopBtn" class="hidden rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-50">Stop</button>
+        <button id="downloadCsvBtn" class="hidden rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm font-medium text-emerald-700 transition hover:bg-emerald-100">Download CSV</button>
       </div>
     </div>
 
@@ -75,6 +76,17 @@
       const now=new Date();
       try{await fetch('/api/v1/samples',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...s,timestamp:s.timestamp||now.toISOString()})});}catch(e){/* UI remains usable if the API is offline. */}
     }
+    let isRecording=false, recordedRows=[], recordStartMs=0, trialNumber=1;
+    function downloadRecordedCsv(){
+      if(!recordedRows.length)return;
+      const csv=['trial,seq,t_ms,y',...recordedRows.map(r=>`${r.trial},${r.seq},${r.t_ms},${r.y}`)].join('\n');
+      const blob=new Blob([csv],{type:'text/csv;charset=utf-8;'});
+      const url=URL.createObjectURL(blob);
+      const a=document.createElement('a');
+      a.href=url;a.download=`data_esp32_rlc_trial${trialNumber}.csv`;
+      document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url);
+    }
+    el('downloadCsvBtn').addEventListener('click',downloadRecordedCsv);
     function connectMqttBrowser(){
       if(typeof mqtt==='undefined')return;
       const client=mqtt.connect('wss://broker.hivemq.com:8884/mqtt');
@@ -87,6 +99,19 @@
           const s=JSON.parse(payload.toString());
           if('voltage'in s&&'current'in s&&!bleDevice?.gatt?.connected&&!demoTimer){
             renderSample(s);
+            if(s.recording===true){
+              if(!isRecording){
+                isRecording=true;recordedRows=[];recordStartMs=Date.now();
+                el('downloadCsvBtn').classList.add('hidden');
+                setStatus('Recording (button pressed)...',true);
+              }
+              recordedRows.push({trial:trialNumber,seq:recordedRows.length,t_ms:Date.now()-recordStartMs,y:Number(s.voltage).toFixed(3)});
+            }else if(s.recording===false&&isRecording){
+              isRecording=false;
+              setStatus('MQTT live ready',true);
+              el('downloadCsvBtn').textContent=`Download CSV (${recordedRows.length} pts)`;
+              el('downloadCsvBtn').classList.remove('hidden');
+            }
           }
         }catch(e){console.warn('Invalid MQTT JSON',e);}
       });

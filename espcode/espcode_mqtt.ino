@@ -15,12 +15,14 @@ const char* MQTT_TOPIC  = "transient/rlc-01/samples";
 #endif
 
 const int   adcPin = 34;
+const int   buttonPin = 4;  // Tombol ke GND (INPUT_PULLUP: LOW = ditekan)
 const float adcReferenceVoltage = 3.3;
 const int   adcMaxValue = 4095;
 
 WiFiClient espClient;
 PubSubClient mqttClient(espClient);
 uint32_t sequenceNumber = 0;
+bool wasRecording = false;
 
 void connectWiFi() {
   if (WiFi.status() == WL_CONNECTED) {
@@ -58,6 +60,7 @@ void connectMQTT() {
 void setup() {
   Serial.begin(115200);
   pinMode(LED_BUILTIN, OUTPUT);
+  pinMode(buttonPin, INPUT_PULLUP);
   digitalWrite(LED_BUILTIN, LOW);
   analogReadResolution(12);
   connectWiFi();
@@ -78,22 +81,32 @@ void loop() {
 
   const int adcValue = analogRead(adcPin);
   const float voltage = adcValue * adcReferenceVoltage / adcMaxValue;
+  const bool isRecording = (digitalRead(buttonPin) == LOW);
 
-  char payload[128];
-  snprintf(
-    payload,
-    sizeof(payload),
-    "{\"voltage\":%.3f,\"current\":0,\"sequence\":%lu,\"device_id\":\"rlc-01\"}",
-    voltage,
-    (unsigned long)sequenceNumber++
-  );
+  if (isRecording && !wasRecording) {
+    sequenceNumber = 0;
+  }
 
-  mqttClient.publish(MQTT_TOPIC, payload);
+  if (isRecording || wasRecording) {
+    char payload[160];
+    snprintf(
+      payload,
+      sizeof(payload),
+      "{\"voltage\":%.3f,\"current\":0,\"sequence\":%lu,\"device_id\":\"rlc-01\",\"recording\":%s}",
+      voltage,
+      (unsigned long)sequenceNumber++,
+      isRecording ? "true" : "false"
+    );
+    mqttClient.publish(MQTT_TOPIC, payload);
+  }
+  wasRecording = isRecording;
 
-  Serial.print("ADC: ");
+  Serial.print("REC: ");
+  Serial.print(isRecording ? "ON " : "OFF");
+  Serial.print("  ADC: ");
   Serial.print(adcValue);
   Serial.print("  Voltage: ");
   Serial.println(voltage, 3);
 
-  delay(100);
+  delay(50);
 }
