@@ -23,7 +23,9 @@ const int   adcMaxValue = 4095;
 WiFiClient espClient;
 PubSubClient mqttClient(espClient);
 uint32_t sequenceNumber = 0;
-bool wasRecording = false;
+bool wasPressed = false;
+unsigned long releaseTimeMs = 0;
+bool hasReleased = false;
 
 void connectWiFi() {
   if (WiFi.status() == WL_CONNECTED) {
@@ -85,25 +87,33 @@ void loop() {
 
   const int adcValue = analogRead(adcPin);
   const float voltage = adcValue * adcReferenceVoltage / adcMaxValue;
-  const bool isRecording = (digitalRead(buttonPin) == LOW);
+  const bool isPressed = (digitalRead(buttonPin) == LOW);
 
-  if (isRecording && !wasRecording) {
+  if (isPressed && !wasPressed) {
     sequenceNumber = 0;
+    hasReleased = false;
+  }
+  if (!isPressed && wasPressed) {
+    releaseTimeMs = millis();
+    hasReleased = true;
+  }
+  wasPressed = isPressed;
+
+  const bool isRecording = isPressed || (hasReleased && (millis() - releaseTimeMs <= 5000));
+  if (!isRecording) {
+    hasReleased = false;
   }
 
-  if (isRecording || wasRecording) {
-    char payload[160];
-    snprintf(
-      payload,
-      sizeof(payload),
-      "{\"voltage\":%.3f,\"current\":0,\"sequence\":%lu,\"device_id\":\"rlc-01\",\"recording\":%s}",
-      voltage,
-      (unsigned long)sequenceNumber++,
-      isRecording ? "true" : "false"
-    );
-    mqttClient.publish(MQTT_TOPIC, payload);
-  }
-  wasRecording = isRecording;
+  char payload[160];
+  snprintf(
+    payload,
+    sizeof(payload),
+    "{\"voltage\":%.3f,\"current\":0,\"sequence\":%lu,\"device_id\":\"rlc-01\",\"recording\":%s}",
+    voltage,
+    (unsigned long)sequenceNumber++,
+    isRecording ? "true" : "false"
+  );
+  mqttClient.publish(MQTT_TOPIC, payload);
 
   Serial.print("REC: ");
   Serial.print(isRecording ? "ON " : "OFF");
